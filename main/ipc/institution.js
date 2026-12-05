@@ -7,6 +7,7 @@ const { hashPassword } = require('../auth/password');
 const { collectCurrentFingerprint } = require('../licensing/deviceFingerprint');
 const { applySyncDefaults } = require('../sync/defaults');
 const { getCurrentFirebaseIdToken } = require('../auth/firebase-auth-service');
+const { postFirebaseFunction } = require('./firebase-functions-client');
 const institutionRepo = require('../repos/institution');
 
 const ERROR_MESSAGES = {
@@ -96,75 +97,6 @@ function buildCurrentDeviceSummary(db, deviceContext = getCurrentDeviceContext()
 function getFirebaseFunctionsUrl(db) {
     const row = institutionRepo.getSyncConfigRow(db);
     return applySyncDefaults(row).firebaseFunctionsUrl || null;
-}
-
-function mapFailureCode(rawCode) {
-    switch (String(rawCode || '').trim()) {
-        case 'ALREADY_CONFIGURED':
-            return 'ALREADY_CONFIGURED';
-        case 'INVALID_MASSAR':
-            return 'INVALID_MASSAR';
-        case 'INVALID_PASSWORD':
-            return 'INVALID_PASSWORD';
-        case 'INVALID_ADMIN_NAME':
-            return 'INVALID_ADMIN_NAME';
-        case 'BOOTSTRAP_UNAUTHORIZED':
-            return 'BOOTSTRAP_UNAUTHORIZED';
-        case 'BOOTSTRAP_TIMEOUT':
-            return 'BOOTSTRAP_TIMEOUT';
-        case 'MASSAR_NOT_FOUND':
-            return 'MASSAR_NOT_FOUND';
-        case 'MASSAR_AMBIGUOUS':
-            return 'MASSAR_AMBIGUOUS';
-        default:
-            return 'SERVER_UNAVAILABLE';
-    }
-}
-
-async function postFirebaseFunction(functionsUrl, functionName, body) {
-    const normalizedUrl = String(functionsUrl || '').trim().replace(/\/+$/, '');
-    if (!normalizedUrl) {
-        return fail('SERVER_UNAVAILABLE', 'لم يتم ضبط رابط Firebase Functions لهذا الجهاز');
-    }
-
-    const controller = new AbortController();
-    const timeoutTimer = setTimeout(() => controller.abort(), 30_000);
-
-    try {
-        const response = await fetch(`${normalizedUrl}/${functionName}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body || {}),
-            signal: controller.signal
-        });
-        const text = await response.text();
-        let data = {};
-        if (text) {
-            try {
-                data = JSON.parse(text);
-            } catch {
-                data = { message: text };
-            }
-        }
-
-        if (!response.ok || data.success === false) {
-            if (response.status === 404 && functionName === 'bootstrapInstitution') {
-                return fail('SERVER_UNAVAILABLE', 'دالة Firebase bootstrapInstitution غير متاحة في الخادم الحالي');
-            }
-            const rawCode = data.code || data.error || (response.status === 404 ? 'NOT_FOUND' : 'SERVER_ERROR');
-            const mappedCode = mapFailureCode(rawCode);
-            return fail(mappedCode, data.message || data.error || data.errorMessage || ERROR_MESSAGES[mappedCode]);
-        }
-
-        return ok({ data });
-    } catch (err) {
-        if (err.name === 'AbortError') {
-            return fail('BOOTSTRAP_TIMEOUT', 'انتهت مهلة الاتصال بالخادم');
-        }
-        return fail('SERVER_UNAVAILABLE', 'تعذر الاتصال بـ Firebase Functions: ' + err.message);
-    } finally {
-        clearTimeout(timeoutTimer);
-    }
 }
 
 function normalizeSyncConfig(rawConfig, massarCode) {

@@ -55,6 +55,13 @@ function buildFixture(db) {
     ensureStageRulesSchema(db);
     ensureCycleProfilesSchema(db);
     db.exec(`
+        CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT
+        );
+    `);
+    db.prepare("INSERT INTO settings (key, value) VALUES ('currentSchoolYear', ?)").run(YEAR);
+    db.exec(`
         CREATE TABLE system_logs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             action TEXT NOT NULL,

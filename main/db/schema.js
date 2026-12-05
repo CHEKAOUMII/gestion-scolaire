@@ -649,6 +649,7 @@ function ensureSyncSchema(existingDb) {
 
         CREATE TABLE IF NOT EXISTS sync_config (
             id                      INTEGER PRIMARY KEY CHECK(id = 1),
+            school_id               TEXT,
             enabled                 INTEGER  DEFAULT 0,
             sync_interval_minutes   INTEGER  DEFAULT 10,
             device_hash             TEXT,
@@ -790,6 +791,7 @@ function ensureInstitutionSchema(existingDb) {
         CREATE TABLE IF NOT EXISTS institution_config (
             id                INTEGER PRIMARY KEY CHECK(id = 1),
             code_etablissement TEXT,
+            massar_code       TEXT,
             institution_name  TEXT,
             setup_completed   INTEGER DEFAULT 0,
             setup_mode        TEXT,
@@ -831,6 +833,7 @@ function ensureInstitutionSchema(existingDb) {
         ON linked_devices(status);
     `);
 
+    ensureColumn('institution_config', 'massar_code', 'TEXT');
     ensureColumn('institution_config', 'onboarding_version', 'INTEGER DEFAULT 1');
     ensureColumn('institution_config', 'onboarding_completed_at', 'DATETIME');
 }

@@ -70,6 +70,13 @@ db.exec(`
         PRIMARY KEY (user_id, cycle_code)
     )
 `);
+db.exec(`
+    CREATE TABLE IF NOT EXISTS settings (
+        key TEXT PRIMARY KEY,
+        value TEXT
+    )
+`);
+db.prepare("INSERT INTO settings (key, value) VALUES ('currentSchoolYear', ?)").run('2025/2026');
 
 function cycleRow(code) {
     return cyclesRepo.getLabeledCycle(db, code);

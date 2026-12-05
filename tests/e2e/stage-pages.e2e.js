@@ -66,7 +66,7 @@ async function assertTopbarSwitcherSingleState(window, pageLabel) {
     await wrapper.waitFor({ state: 'visible', timeout: 15_000 });
 
     const select = window.locator('#topbar-cycle-select');
-    assert.strictEqual(await select.isDisabled(), true, `${pageLabel}: select should be disabled with a single supported stage`);
+    assert.strictEqual(await select.isDisabled(), false, `${pageLabel}: select should remain openable to inspect active preview stages`);
 
     const options = select.locator('option');
     const count = await options.count();
