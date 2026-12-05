@@ -17,12 +17,15 @@
 'use strict';
 
 const assert = require('assert');
+const path = require('path');
+const { pathToFileURL } = require('url');
 const {
     runScenarios,
     assertMatch,
     LAUNCH_TIMEOUT_MS,
     E2E_SEED,
-    seedLocalProfile
+    seedLocalProfile,
+    ROOT
 } = require('./helpers');
 
 async function waitReady(window) {
@@ -281,6 +284,59 @@ async function scenarioLocalLoginToDashboard({ window }) {
     assert.strictEqual(!!ipcSession?.authenticated, true, 'Main-process session should be authenticated');
 }
 
+// P1 dashboard contract: the journey renders (never sticks on the skeleton), the
+// header exposes refresh/print + last-updated, the backup strip is visible, risk
+// numbers link to their cohort, and the quick search opens a listbox.
+async function scenarioDashboardJourneyChrome({ window }) {
+    await waitReady(window);
+    assertMatch(window.url(), /index\.html/i, `Expected index.html, got: ${window.url()}`);
+
+    // Journey either renders its bento or (on failure) the explicit error state.
+    await window
+        .locator('#sj-bento:not([hidden]), #sj-error:not(.hidden)')
+        .first()
+        .waitFor({ state: 'visible', timeout: LAUNCH_TIMEOUT_MS });
+    const errorVisible = await window.locator('#sj-error').isVisible().catch(() => false);
+    assert.strictEqual(errorVisible, false, 'Student Journey should render, not show its error state');
+    await expectVisible(window, '#sj-bento');
+    assert.strictEqual(
+        await window.locator('#sj-skeleton').isVisible().catch(() => false),
+        false,
+        'loading skeleton must be hidden once the journey renders'
+    );
+
+    const lastUpdated = ((await window.locator('#sj-last-updated').textContent()) || '').trim();
+    assert.ok(lastUpdated.includes('آخر تحديث'), `Expected a real timestamp, got: "${lastUpdated}"`);
+    await expectVisible(window, '#sj-refresh-btn');
+    await expectVisible(window, '#sj-print-btn');
+
+    // Backup safety control is visible (it used to be an unreachable modal).
+    await expectVisible(window, '#dashboard-backup-strip');
+
+    // Seeded institution has no students: totals are 0 and over-age is not computable.
+    assert.strictEqual(((await window.locator('#sj-summary-total-value').textContent()) || '').trim(), '0');
+    assert.strictEqual(((await window.locator('#sj-summary-overage-value').textContent()) || '').trim(), '—');
+
+    // Risk cohorts are actionable: exits link to the filtered status page.
+    await expectVisible(window, '#sj-risk-grid a[href="students-status.html?status=dropout"]');
+    await expectVisible(window, '#sj-risk-grid a[href="students-status.html?status=not_enrolled"]');
+    await expectVisible(window, '#sj-risk-grid .sj-risk-card--neutral');
+
+    // Quick search opens its results listbox (empty dataset → explicit "no results").
+    const search = window.locator('#header-search');
+    await search.click();
+    await search.fill('تلميذ');
+    await window.locator('#header-search-results').waitFor({ state: 'visible', timeout: 15_000 });
+    assert.strictEqual(
+        await search.getAttribute('aria-expanded'),
+        'true',
+        'search input should report an expanded listbox'
+    );
+    await search.press('Escape');
+    await window.locator('#header-search-results').waitFor({ state: 'hidden', timeout: 15_000 });
+    await search.fill('');
+}
+
 async function scenarioDashboardSidebar({ window }) {
     await waitReady(window);
     assertMatch(window.url(), /index\.html/i, `Expected index.html, got: ${window.url()}`);
@@ -351,6 +407,27 @@ async function scenarioDashboardSidebar({ window }) {
     await expectVisible(window, '#sidebar a.nav-link[href="index.html"]');
 }
 
+// P1 deep links: `students-status.html?status=dropout` (dashboard risk cards) must
+// land on the matching tab, not the default "all" list.
+async function scenarioStudentsStatusDeepLink({ window }) {
+    const pageUrl = (name, query) => pathToFileURL(path.join(ROOT, name)).href + (query ? `?${query}` : '');
+
+    await window.goto(pageUrl('students-status.html', 'status=dropout'));
+    await waitReady(window);
+    await window.waitForLoadState('networkidle', { timeout: LAUNCH_TIMEOUT_MS }).catch(() => {});
+
+    const activeTab = window.locator('.status-tab.active');
+    await activeTab.first().waitFor({ state: 'visible', timeout: LAUNCH_TIMEOUT_MS });
+    const status = await activeTab.first().getAttribute('data-status');
+    assert.strictEqual(status, 'dropout', `Expected the dropout tab to be active, got: ${status}`);
+
+    await window.goto(pageUrl('teachers-list.html', 'search=E2E'));
+    await waitReady(window);
+    await window.waitForLoadState('networkidle', { timeout: LAUNCH_TIMEOUT_MS }).catch(() => {});
+    const teacherQuery = await window.locator('#search-input').inputValue();
+    assert.strictEqual(teacherQuery, 'E2E', `teachers-list should consume ?search=, got: ${teacherQuery}`);
+}
+
 async function main() {
     console.log('[e2e] Launching Electron suite…');
     await runScenarios([
@@ -360,7 +437,9 @@ async function main() {
         { name: 'invalid login shows error and stays', run: scenarioInvalidLoginShowsError },
         { name: 'seed local institution + admin user', run: scenarioSeedLocalProfile },
         { name: 'local login → dashboard', run: scenarioLocalLoginToDashboard },
-        { name: 'dashboard sidebar + students nav', run: scenarioDashboardSidebar }
+        { name: 'dashboard journey chrome + quick search', run: scenarioDashboardJourneyChrome },
+        { name: 'dashboard sidebar + students nav', run: scenarioDashboardSidebar },
+        { name: 'deep-link filters (status + teacher search)', run: scenarioStudentsStatusDeepLink }
     ]);
 }
 

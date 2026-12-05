@@ -13,11 +13,27 @@ document.addEventListener('DOMContentLoaded', async () => {
     await loadTeachers();
     setupForm();
     setupFilters();
+    applyUrlSearchFilter();
     setupDetailPanel();
     setupAssignmentReviewInteractions();
     setupTableInteractions();
     setupPrint();
 });
+
+// Deep link from the dashboard quick search: `teachers-list.html?search=اسم`.
+function applyUrlSearchFilter() {
+    let query = null;
+    try {
+        query = new URLSearchParams(window.location.search).get('search');
+    } catch (_err) {
+        query = null;
+    }
+    if (!query) return;
+    const input = document.getElementById('search-input');
+    if (!input) return;
+    input.value = query;
+    applyFilters();
+}
 
 function setupPrint() {
     // Relocate the primary print control into the sticky unified header (after setupUnifiedHeader).

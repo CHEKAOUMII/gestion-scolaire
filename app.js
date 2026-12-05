@@ -601,6 +601,8 @@ function loadDashboardAux(force = false) {
             let grades = [];
             let timetable = null;
             let statusSummary = { dropouts: 0, expelled: 0, notEnrolled: 0, totalStudents: 0 };
+            // The journey must tell "no at-risk students" apart from "the query failed".
+            let statusOk = false;
             try {
                 const [teacherResult, statusResult, gradeRows, timetableData] = await Promise.all([
                     window.api.teachers.getAll(currentSchoolYear),
@@ -613,11 +615,12 @@ function loadDashboardAux(force = false) {
                 if (timetableData && typeof timetableData === 'object') timetable = timetableData;
                 if (statusResult && statusResult.success && statusResult.summary) {
                     statusSummary = statusResult.summary;
+                    statusOk = true;
                 }
             } catch (err) {
                 console.warn('Failed to load dashboard aux data:', err);
             }
-            return { teachers, grades, timetable, statusSummary };
+            return { teachers, grades, timetable, statusSummary, statusOk };
         })();
     }
     return dashboardAuxPromise;
@@ -1615,6 +1618,9 @@ document.addEventListener('DOMContentLoaded', () => {
     // Initialize extra buttons (notifications, home, print, export)
     initExtraButtons();
 
+    // Dashboard chrome: quick search, refresh/print actions, backup strip
+    initDashboardChrome();
+
     // Re-render the Student Journey middle content when theme changes so colors adapt.
     const themeObserver = new MutationObserver((mutations) => {
         for (const m of mutations) {
@@ -1637,10 +1643,64 @@ function refreshDashboard() {
     loadDashboardAux(true);
     void renderStudentJourney(stats);
     void renderOwnerSyncSection();
+    sjRenderLastUpdated();
+    refreshDashboardBackupStrip();
 }
 
 // === Student Journey (Stitch "Variant 3: Refined Retention Journey") ===
 // Renders the Bento-grid middle content from the selected school year's data.
+
+// Pure metric helpers (js/shared/dashboard-metrics.js) — dual-export module.
+// Falls back to null so the page still renders if the module is missing.
+function getDashboardMetrics() {
+    return typeof window.DashboardMetrics !== 'undefined' ? window.DashboardMetrics : null;
+}
+
+// Last-refresh indicator in the journey header (set by refreshDashboard()).
+function sjRenderLastUpdated() {
+    const el = document.getElementById('sj-last-updated');
+    if (!el) return;
+    if (!(dashboardLastRefreshAt instanceof Date) || Number.isNaN(dashboardLastRefreshAt.getTime())) {
+        el.textContent = '—';
+        return;
+    }
+    try {
+        el.textContent = `آخر تحديث: ${new Intl.DateTimeFormat('ar-MA', {
+            dateStyle: 'short',
+            timeStyle: 'short'
+        }).format(dashboardLastRefreshAt)}`;
+    } catch (_err) {
+        el.textContent = 'آخر تحديث: ' + dashboardLastRefreshAt.toLocaleString();
+    }
+}
+
+// School-calendar milestones for the SELECTED season (illustrative until the
+// Google Calendar data source lands — see docs/plans/2026-07-23-google-calendar-milestone-timeline.md).
+function sjMilestones() {
+    const metrics = getDashboardMetrics();
+    const parsed = metrics ? metrics.parseSchoolYear(currentSchoolYear) : null;
+    const startYear = parsed ? parsed.startYear : new Date().getFullYear();
+    return [
+        {
+            kind: 'success',
+            title: 'بداية الموسم الدراسي',
+            date: 'سبتمبر ' + startYear,
+            text: 'انطلاق التسجيلات وتوزيع التلاميذ على الأقسام وفق رغباتهم ومساراتهم.'
+        },
+        {
+            kind: 'primary',
+            title: 'التقييم النصفي',
+            date: 'ديسمبر ' + startYear,
+            text: 'إنجاز الفروض النصفية وتقييم المستوى العام للتمدرس.'
+        },
+        {
+            kind: 'danger',
+            title: 'مراجعة التلاميذ المعرضين للخطر',
+            date: 'فبراير ' + (startYear + 1),
+            text: 'تحديد التلاميذ الذين يحتاجون لتدخل أو متابعة ميدانية لضمان استمراريتهم الدراسية.'
+        }
+    ];
+}
 
 // مواد مستثناة من مخطط "نسبة الطلاب لكل معلم حسب المادة" (تُستبدل بمواد أخرى)
 const SJ_EXCLUDED_SUBJECT_NAMES = [
@@ -1652,29 +1712,24 @@ const SJ_EXCLUDED_SUBJECT_NAMES = [
     'الاقتصاد والتنظيم الإداري للمقاولات'
 ];
 
-const SJ_DEFAULT_MILESTONES = [
-    {
-        kind: 'success',
-        title: 'بداية الموسم الدراسي',
-        date: 'سبتمبر ' + (new Date().getFullYear()),
-        text: 'انطلاق التسجيلات وتوزيع التلاميذ على الأقسام وفق رغباتهم ومساراتهم.'
-    },
-    {
-        kind: 'primary',
-        title: 'التقييم النصفي',
-        date: 'ديسمبر ' + (new Date().getFullYear()),
-        text: 'إنجاز الفروض النصفية وتقييم المستوى العام للتمدرس.'
-    },
-    {
-        kind: 'danger',
-        title: 'مراجعة التلاميذ المعرضين للخطر',
-        date: 'فبراير ' + (new Date().getFullYear() + 1),
-        text: 'تحديد التلاميذ الذين يحتاجون لتدخل أو متابعة ميدانية لضمان استمراريتهم الدراسية.'
-    }
-];
 
 function sjAgeBars() {
-    const ageStats = calculateAgeStats();
+    const metrics = getDashboardMetrics();
+    const ageStats = {};
+    if (metrics) {
+        // Ages are measured at the season start (30 September), not "today", so a
+        // past season keeps its own distribution instead of drifting with the clock.
+        studentsData.forEach((student) => {
+            const age = metrics.ageAtSeasonStart(student.birthDate, currentSchoolYear);
+            if (age == null) return;
+            if (!ageStats[age]) ageStats[age] = { total: 0, males: 0, females: 0 };
+            ageStats[age].total++;
+            if (student.gender === 'أنثى') ageStats[age].females++;
+            else if (student.gender === 'ذكر') ageStats[age].males++;
+        });
+    } else {
+        Object.assign(ageStats, calculateAgeStats());
+    }
     const entries = Object.entries(ageStats).sort((a, b) => Number(a[0]) - Number(b[0]));
     if (entries.length === 0) return [];
     const max = Math.max(...entries.map((e) => Math.max(e[1].males, e[1].females)), 1);
@@ -1848,65 +1903,125 @@ function sjSubjectRatioBars(teachers, grades, timetable) {
     }));
 }
 
-async function sjRiskData(stats) {
+// Previous-season snapshot used by the delta chips. Cached per season so theme
+// toggles and repeated refreshes do not re-fetch.
+let sjPreviousSnapshotCache = { year: null, promise: null };
+
+function sjPreviousSeasonSnapshot() {
+    const metrics = getDashboardMetrics();
+    const previousYear = metrics ? metrics.previousSchoolYear(currentSchoolYear) : null;
+    if (!previousYear || !window.api?.students?.getAll) return Promise.resolve(null);
+    if (sjPreviousSnapshotCache.year === previousYear) return sjPreviousSnapshotCache.promise;
+
+    const promise = (async () => {
+        try {
+            const [previousStudents, statusResult] = await Promise.all([
+                window.api.students.getAll(previousYear),
+                window.api.students.getByStatus
+                    ? window.api.students.getByStatus({ schoolYear: previousYear })
+                    : Promise.resolve(null)
+            ]);
+            const rows = Array.isArray(previousStudents) ? previousStudents : [];
+            if (rows.length === 0) return { year: previousYear, empty: true };
+            const sections = new Set(rows.map((row) => String(row.section || '').trim()).filter(Boolean));
+            const summary = statusResult?.summary || {};
+            const total = rows.length;
+            return {
+                year: previousYear,
+                empty: false,
+                total,
+                sections: sections.size,
+                active: metrics
+                    ? metrics.computeActive(total, summary.dropouts, summary.notEnrolled, summary.expelled)
+                    : total
+            };
+        } catch (err) {
+            console.warn('Student Journey: previous season comparison unavailable:', err);
+            return null;
+        }
+    })();
+
+    sjPreviousSnapshotCache = { year: previousYear, promise };
+    return promise;
+}
+
+async function sjRiskData(stats, aux) {
+    const metrics = getDashboardMetrics();
+    // Status counts come from loadDashboardAux() so a render never runs the same
+    // summary query twice; only the movement stats are fetched here.
+    const summary = aux?.statusSummary || {};
     let dropouts = 0,
         notEnrolled = 0,
         expelled = 0;
     let departures = 0,
         arrivals = 0;
+    let ok = Boolean(aux?.statusOk);
     try {
-        const [statusResult, movementStats] = await Promise.all([
-            window.api.students.getByStatus({ schoolYear: currentSchoolYear }),
-            window.api.studentMovements.getStats(currentSchoolYear)
-        ]);
-        if (statusResult && statusResult.success && statusResult.summary) {
-            dropouts = statusResult.summary.dropouts || 0;
-            notEnrolled = statusResult.summary.notEnrolled || 0;
-            expelled = statusResult.summary.expelled || 0;
-        }
+        const movementStats = await window.api.studentMovements.getStats(currentSchoolYear);
+        dropouts = summary.dropouts || 0;
+        notEnrolled = summary.notEnrolled || 0;
+        expelled = summary.expelled || 0;
         if (movementStats) {
             departures = movementStats.departure || 0;
             arrivals = movementStats.arrival || 0;
         }
     } catch (err) {
         console.warn('Student Journey: failed to load risk data:', err);
+        ok = false;
     }
-    const active = Math.max(stats.total - dropouts - notEnrolled - expelled, 0);
+    const active = metrics
+        ? metrics.computeActive(stats.total, dropouts, notEnrolled, expelled)
+        : Math.max(stats.total - dropouts - notEnrolled - expelled, 0);
     const denom = stats.total || 1;
-    return [
-        {
-            level: 'critical',
-            pill: 'Critical',
-            value: dropouts,
-            label: 'المنقطعون عن الدراسة',
-            width: Math.min(Math.round((dropouts / denom) * 100), 100),
-            note: 'غياب متكرر أو توقف كامل عن التمدرس'
-        },
-        {
-            level: 'warning',
-            pill: 'Warning',
-            value: notEnrolled,
-            label: 'غير الملتحقين',
-            width: Math.min(Math.round((notEnrolled / denom) * 100), 100),
-            note: 'مسجلون لكنهم لم يباشروا الدراسة'
-        },
-        {
-            level: 'monitor',
-            pill: 'Monitor',
-            value: departures,
-            label: 'المغادرون',
-            width: Math.min(Math.round((departures / denom) * 100), 100),
-            note: 'انتقلوا إلى مؤسسة أخرى'
-        },
-        {
-            level: 'stable',
-            pill: 'Stable',
-            value: arrivals,
-            label: 'الوافدون الجدد',
-            width: Math.min(Math.round((arrivals / denom) * 100), 100),
-            note: 'استقرار في الالتحاق هذا الموسم'
-        }
-    ];
+    const width = (value) => Math.min(Math.round((value / denom) * 100), 100);
+    return {
+        ok,
+        active,
+        // Exit cohorts stay risk-coded; arrivals are a neutral movement metric and
+        // must not be coloured like a problem.
+        cohorts: [
+            {
+                key: 'dropout',
+                level: 'critical',
+                pill: 'Critical',
+                value: dropouts,
+                label: 'المنقطعون عن الدراسة',
+                width: width(dropouts),
+                note: 'غياب متكرر أو توقف كامل عن التمدرس',
+                href: 'students-status.html?status=dropout'
+            },
+            {
+                key: 'not_enrolled',
+                level: 'warning',
+                pill: 'Warning',
+                value: notEnrolled,
+                label: 'غير الملتحقين',
+                width: width(notEnrolled),
+                note: 'مسجلون لكنهم لم يباشروا الدراسة',
+                href: 'students-status.html?status=not_enrolled'
+            },
+            {
+                key: 'departure',
+                level: 'monitor',
+                pill: 'Monitor',
+                value: departures,
+                label: 'المغادرون',
+                width: width(departures),
+                note: 'انتقلوا إلى مؤسسة أخرى',
+                href: 'students-movement.html'
+            },
+            {
+                key: 'arrival',
+                level: 'neutral',
+                pill: 'Arrivals',
+                value: arrivals,
+                label: 'الوافدون الجدد',
+                width: width(arrivals),
+                note: 'التحقوا بالمؤسسة هذا الموسم',
+                href: 'students-status.html?status=transferred_in'
+            }
+        ]
+    };
 }
 
 function sjRenderEmptyChart(chart, legend) {
@@ -1965,10 +2080,20 @@ function sjRenderRatio(bars) {
         <div class="sj-legend-item"><span class="sj-legend-dot sj-legend-dot--female"></span> الإناث لكل أستاذ</div>`;
 }
 
-function sjRenderRisk(risks) {
-    const html = risks
+function sjRenderRisk(risk) {
+    const grid = document.getElementById('sj-risk-grid');
+    if (!grid) return;
+    const cohorts = risk?.cohorts || [];
+    const alert =
+        risk && risk.ok === false
+            ? `<div class="sj-risk-alert" role="status">
+                    <i class="fas fa-circle-exclamation" aria-hidden="true"></i>
+                    تعذر تحميل مؤشرات الوضعية والحركية — الأرقام المعروضة قد تكون ناقصة.
+               </div>`
+            : '';
+    const html = cohorts
         .map((r) => {
-            const cardCls = `sj-risk-card sj-risk-card--${r.level}`;
+            const cardCls = `sj-risk-card sj-risk-card--${r.level}${r.href ? ' sj-risk-card--link' : ''}`;
             const pillCls = `sj-risk-pill sj-risk-pill--${r.level}`;
             const valueCls = `sj-risk-value sj-risk-value--${r.level}`;
             const fillCls = `sj-risk-bar-fill sj-risk-bar-fill--${
@@ -1980,18 +2105,21 @@ function sjRenderRisk(risks) {
                         ? 'primary'
                         : 'success'
             }`;
-            return `<div class="${cardCls}">
-                <div class="sj-risk-top">
-                    <span class="${pillCls}">${r.pill}</span>
-                    <span class="${valueCls}">${r.value}</span>
+            const inner = `<div class="sj-risk-top">
+                    <span class="${pillCls}">${escapeHtml(r.pill)}</span>
+                    <span class="${valueCls}">${escapeHtml(String(r.value))}</span>
                 </div>
                 <div class="sj-risk-label">${escapeHtml(r.label)}</div>
                 <div class="sj-risk-bar-track"><div class="${fillCls}" style="width:${r.width}%"></div></div>
                 <p class="sj-risk-note">${escapeHtml(r.note)}</p>
-            </div>`;
+                ${r.href ? '<span class="sj-risk-link"><i class="fas fa-arrow-left" aria-hidden="true"></i> عرض القائمة</span>' : ''}`;
+            // Numbers become navigable: each cohort opens the page that lists it.
+            return r.href
+                ? `<a class="${cardCls}" href="${escapeHtml(r.href)}">${inner}</a>`
+                : `<div class="${cardCls}">${inner}</div>`;
         })
         .join('');
-    document.getElementById('sj-risk-grid').innerHTML = html;
+    grid.innerHTML = alert + html;
 }
 
 function sjRenderTimeline(items) {
@@ -2014,19 +2142,104 @@ function sjRenderTimeline(items) {
     document.getElementById('sj-timeline').innerHTML = html;
 }
 
-function sjRenderSummary(stats) {
-    const active = Math.max(stats.total - 0, 0);
+// Season-over-season chip under a summary value. Hidden when there is no base.
+function sjRenderDelta(elementId, delta) {
+    const el = document.getElementById(elementId);
+    if (!el) return;
+    if (!delta) {
+        el.hidden = true;
+        el.textContent = '';
+        return;
+    }
+    el.hidden = false;
+    if (delta.direction === 'new') {
+        el.className = 'sj-delta sj-delta--new';
+        el.textContent = 'جديد هذا الموسم';
+        return;
+    }
+    if (delta.direction === 'flat') {
+        el.className = 'sj-delta sj-delta--flat';
+        el.textContent = 'بدون تغيير عن الموسم السابق';
+        return;
+    }
+    const up = delta.direction === 'up';
+    el.className = `sj-delta sj-delta--${up ? 'up' : 'down'}`;
+    el.textContent = `${up ? '▲' : '▼'} ${Math.abs(delta.pct)}% عن الموسم السابق`;
+}
+
+function sjRenderSummary(stats, extras) {
+    const options = extras || {};
+    // "المتمدرسون" must be the real in-school count, not the enrolment total.
+    const active = Number.isFinite(options.active) ? options.active : stats.total;
+    const outOfSchool = Math.max(stats.total - active, 0);
+
     document.getElementById('sj-summary-total-value').textContent = stats.total;
     document.getElementById('sj-summary-active-value').textContent = active;
     document.getElementById('sj-summary-sections-value').textContent = stats.sections;
+
     document.getElementById('sj-summary-total-foot').textContent =
         stats.total > 0
             ? `موزعون على ${stats.sections} ${stats.sections === 1 ? 'قسم' : 'أقسام'}`
             : 'المسجلون في الموسم الحالي';
+
     document.getElementById('sj-summary-active-foot').textContent =
-        stats.total > 0 ? `معدل ${stats.avgPerSection} تلميذ/قسم` : 'المواظبون على الدراسة';
-    document.getElementById('sj-summary-sections-foot').textContent =
+        stats.total === 0
+            ? 'لا يوجد تلاميذ مسجلون'
+            : outOfSchool === 0
+              ? 'كل التلاميذ المسجلين متمدرسون'
+              : `${outOfSchool} خارج التمدرس من أصل ${stats.total}`;
+
+    const levelText =
         stats.levels > 0 ? `في ${stats.levels} ${stats.levels === 1 ? 'مستوى' : 'مستويات'}` : 'موزعون على المستويات';
+    document.getElementById('sj-summary-sections-foot').textContent =
+        stats.sections > 0 ? `${levelText} · معدل ${stats.avgPerSection} تلميذ/قسم` : levelText;
+
+    // Over-age KPI (age at season start vs the level's norm).
+    const overAge = options.overAge;
+    const overAgeValue = document.getElementById('sj-summary-overage-value');
+    const overAgeFoot = document.getElementById('sj-summary-overage-foot');
+    if (overAgeValue && overAgeFoot) {
+        if (overAge && overAge.computable > 0) {
+            overAgeValue.textContent = overAge.count;
+            overAgeFoot.textContent = `${Math.round(overAge.ratio * 100)}% بفارق ${overAge.threshold} سنوات أو أكثر عن المستوى`;
+        } else {
+            overAgeValue.textContent = '—';
+            overAgeFoot.textContent =
+                stats.total === 0 ? 'لا يوجد تلاميذ مسجلون' : 'أقسام غير مصنّفة — تعذر حساب الفارق';
+        }
+    }
+
+    const deltas = options.deltas || null;
+    sjRenderDelta('sj-summary-total-delta', deltas ? deltas.total : null);
+    sjRenderDelta('sj-summary-active-delta', deltas ? deltas.active : null);
+    sjRenderDelta('sj-summary-sections-delta', deltas ? deltas.sections : null);
+}
+
+function sjShowJourneySkeleton() {
+    document.getElementById('sj-skeleton')?.classList.remove('hidden');
+    const bento = document.getElementById('sj-bento');
+    if (bento) bento.hidden = true;
+    document.getElementById('sj-error')?.classList.add('hidden');
+}
+
+function sjRevealJourney() {
+    document.getElementById('sj-skeleton')?.classList.add('hidden');
+    const bento = document.getElementById('sj-bento');
+    if (bento) bento.hidden = false;
+    document.getElementById('sj-error')?.classList.add('hidden');
+}
+
+function sjShowJourneyError(error) {
+    document.getElementById('sj-skeleton')?.classList.add('hidden');
+    const bento = document.getElementById('sj-bento');
+    if (bento) bento.hidden = true;
+    const text = document.getElementById('sj-error-text');
+    if (text) {
+        text.textContent = error?.message
+            ? `تعذر تحميل بيانات مسار الطالب: ${error.message}`
+            : 'تعذر تحميل بيانات مسار الطالب. تحقق من الاتصال بقاعدة البيانات ثم أعد المحاولة.';
+    }
+    document.getElementById('sj-error')?.classList.remove('hidden');
 }
 
 async function renderStudentJourney(stats) {
@@ -2034,22 +2247,400 @@ async function renderStudentJourney(stats) {
     const section = document.getElementById('student-journey-section');
     if (!section) return;
 
-    const { teachers, grades, timetable } = await loadDashboardAux();
-    const ages = sjAgeBars();
-    const ratios = sjSubjectRatioBars(teachers, grades, timetable);
-    const risks = await sjRiskData(stats);
-    const summary = stats;
-
+    // Only show the skeleton on a first/errored render — a theme toggle must not flash it.
     const bento = document.getElementById('sj-bento');
-    const note = document.getElementById('sj-loading-note');
-    if (note) note.style.display = 'none';
-    if (bento) bento.hidden = false;
+    const firstRender = !bento || bento.hidden;
+    if (firstRender) sjShowJourneySkeleton();
 
-    sjRenderAge(ages);
-    sjRenderRatio(ratios);
-    sjRenderRisk(risks);
-    sjRenderTimeline(SJ_DEFAULT_MILESTONES);
-    sjRenderSummary(summary);
+    const refreshBtn = document.getElementById('sj-refresh-btn');
+    if (refreshBtn) refreshBtn.disabled = true;
+
+    try {
+        const aux = await loadDashboardAux();
+        const { teachers, grades, timetable } = aux;
+        const ages = sjAgeBars();
+        const ratios = sjSubjectRatioBars(teachers, grades, timetable);
+        const risk = await sjRiskData(stats, aux);
+        const previous = await sjPreviousSeasonSnapshot();
+        const metrics = getDashboardMetrics();
+        const overAge = metrics ? metrics.countOverAge(studentsData, currentSchoolYear) : null;
+        const deltas =
+            previous && previous.empty === false && metrics
+                ? {
+                      total: metrics.pctChange(stats.total, previous.total),
+                      active: metrics.pctChange(risk.active, previous.active),
+                      sections: metrics.pctChange(stats.sections, previous.sections)
+                  }
+                : null;
+
+        sjRenderAge(ages);
+        sjRenderRatio(ratios);
+        sjRenderRisk(risk);
+        sjRenderTimeline(sjMilestones());
+        sjRenderSummary(stats, { active: risk.active, overAge, deltas });
+        sjRevealJourney();
+    } catch (err) {
+        console.error('Student Journey render failed:', err);
+        // A failed refresh must not wipe data that is already on screen.
+        const bentoEl = document.getElementById('sj-bento');
+        if (bentoEl && !bentoEl.hidden) {
+            showToast('تعذر تحديث بيانات مسار الطالب — تظهر آخر بيانات محمّلة', 'warning');
+        } else {
+            sjShowJourneyError(err);
+        }
+    } finally {
+        if (refreshBtn) refreshBtn.disabled = false;
+    }
+}
+
+// ===== Dashboard chrome: quick search, backup strip, refresh / print =====
+
+function initDashboardChrome() {
+    initDashboardSearch();
+    initDashboardBackupStrip();
+
+    document.getElementById('sj-refresh-btn')?.addEventListener('click', () => {
+        refreshDashboard();
+        showToast('تم تحديث بيانات اللوحة', 'success');
+    });
+
+    document.getElementById('sj-print-btn')?.addEventListener('click', () => {
+        void sjPrintSummary();
+    });
+
+    document.getElementById('sj-retry-btn')?.addEventListener('click', () => {
+        void renderStudentJourney();
+    });
+
+    sjRenderLastUpdated();
+}
+
+// Print the journey section through the shared preview system (letterhead, light
+// theme, PDF export). Falls back to the browser dialog when PrintSystem is absent.
+async function sjPrintSummary() {
+    const section = document.getElementById('student-journey-section');
+    if (!section) return;
+    if (window.PrintSystem?.preview) {
+        await window.PrintSystem.preview({
+            contentSelector: '#student-journey-section',
+            title: `ملخص لوحة التحكم — ${currentSchoolYear}`,
+            defaultFileName: `ملخص_اللوحة_${String(currentSchoolYear).replace('/', '-')}`
+        });
+        return;
+    }
+    window.print();
+}
+
+// ── Backup status strip ──
+// Replaces the unreachable header button with a visible safety control: last
+// backup date + one-click create, and a door to the existing backup modal.
+function formatDashboardBackupDate(value) {
+    if (!value) return '';
+    try {
+        return new Intl.DateTimeFormat('ar-MA', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+    } catch (_err) {
+        return String(value);
+    }
+}
+
+function dashboardBackupDate() {
+    if (typeof BackupManager === 'undefined') return null;
+    let date = null;
+    try {
+        const latest = (BackupManager.getHistory?.() || [])[0] || null;
+        date = latest?.date || null;
+    } catch (_err) {
+        date = null;
+    }
+    if (!date) {
+        try {
+            date = BackupManager.getSettings?.()?.lastBackup || null;
+        } catch (_err) {
+            date = null;
+        }
+    }
+    return date;
+}
+
+function refreshDashboardBackupStrip() {
+    const strip = document.getElementById('dashboard-backup-strip');
+    if (!strip) return;
+    if (typeof BackupManager === 'undefined') {
+        strip.classList.add('hidden');
+        return;
+    }
+    const rawDate = dashboardBackupDate();
+    const parsed = rawDate ? new Date(rawDate) : null;
+    const valid = parsed instanceof Date && !Number.isNaN(parsed.getTime());
+    const ageDays = valid ? (Date.now() - parsed.getTime()) / 86400000 : Infinity;
+    const label = document.getElementById('dashboard-backup-last');
+    if (label) {
+        label.textContent = valid
+            ? `آخر نسخة: ${formatDashboardBackupDate(parsed)}`
+            : 'لم تُنشأ أي نسخة على هذا الجهاز بعد';
+    }
+    // Stale after two weeks (or never), so the strip reads as a reminder, not noise.
+    strip.classList.toggle('dashboard-backup-strip--stale', !valid || ageDays > 14);
+    strip.classList.remove('hidden');
+}
+
+async function createDashboardBackup(button) {
+    if (typeof BackupManager === 'undefined') {
+        showToast('خدمة النسخ الاحتياطي غير متاحة', 'error');
+        return;
+    }
+    const trigger = button || document.getElementById('dashboard-backup-create');
+    if (!trigger) return;
+    const originalLabel = trigger.innerHTML;
+    trigger.disabled = true;
+    trigger.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i> جاري الإنشاء…';
+    try {
+        const backup = await BackupManager.createBackup();
+        BackupManager.downloadBackup(backup);
+        showToast(`تم إنشاء النسخة الاحتياطية (${BackupManager.formatSize(backup.size)})`, 'success');
+        refreshDashboardBackupStrip();
+    } catch (err) {
+        showToast('تعذر إنشاء النسخة الاحتياطية: ' + (err?.message || 'خطأ غير متوقع'), 'error');
+    } finally {
+        trigger.innerHTML = originalLabel;
+        trigger.disabled = false;
+    }
+}
+
+function initDashboardBackupStrip() {
+    const strip = document.getElementById('dashboard-backup-strip');
+    if (!strip) return;
+    if (typeof BackupManager === 'undefined') {
+        strip.classList.add('hidden');
+        return;
+    }
+    document.getElementById('dashboard-backup-create')?.addEventListener('click', (event) => {
+        void createDashboardBackup(event.currentTarget);
+    });
+    document.getElementById('dashboard-backup-open')?.addEventListener('click', () => {
+        // dashboard-init.js owns the modal; fall back to the import centre page.
+        if (typeof openBackupModal === 'function') {
+            openBackupModal();
+            return;
+        }
+        window.location.href = 'settings-imports.html';
+    });
+    refreshDashboardBackupStrip();
+}
+
+// ── Header quick search (students · teachers · sections) ──
+const DASHBOARD_SEARCH_LIMIT = 8;
+
+let dashboardSearchCache = { key: '', students: [], sections: [] };
+let dashboardSearchTeacherItems = [];
+let dashboardSearchTeachersLoading = null;
+let dashboardSearchResults = [];
+let dashboardSearchActiveIndex = -1;
+let dashboardSearchTimer = null;
+
+function normalizeDashboardSearchText(value) {
+    return String(value == null ? '' : value)
+        .toLowerCase()
+        .normalize('NFKD')
+        .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
+        .replace(/[أإآٱ]/g, 'ا')
+        .replace(/ى/g, 'ي')
+        .replace(/ة/g, 'ه')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function ensureDashboardSearchIndex() {
+    const key = `${currentSchoolYear}:${studentsData.length}`;
+    if (dashboardSearchCache.key === key) return dashboardSearchCache;
+
+    const students = [];
+    const sectionSet = new Set();
+    (studentsData || []).forEach((student) => {
+        const label = [student.familyName, student.firstName].filter(Boolean).join(' ').trim() || student.code || '';
+        if (!label) return;
+        students.push({
+            type: 'student',
+            icon: 'fa-user-graduate',
+            label,
+            meta: [student.section, student.code].filter(Boolean).join(' · '),
+            haystack: normalizeDashboardSearchText(
+                [student.code, student.familyName, student.firstName, student.section].join(' ')
+            ),
+            href: student.code ? `student-profile.html?code=${encodeURIComponent(student.code)}` : 'students-list.html'
+        });
+        const section = String(student.section || '').trim();
+        if (section) sectionSet.add(section);
+    });
+
+    const sections = [...sectionSet].sort().map((section) => ({
+        type: 'section',
+        icon: 'fa-layer-group',
+        label: section,
+        meta: 'قسم',
+        haystack: normalizeDashboardSearchText(section),
+        href: `students-list.html?section=${encodeURIComponent(section)}`
+    }));
+
+    dashboardSearchCache = { key, students, sections };
+    return dashboardSearchCache;
+}
+
+function ensureDashboardSearchTeachers() {
+    if (dashboardSearchTeacherItems.length > 0 || dashboardSearchTeachersLoading) {
+        return dashboardSearchTeachersLoading || Promise.resolve();
+    }
+    dashboardSearchTeachersLoading = (async () => {
+        try {
+            const { teachers } = await loadDashboardAux();
+            dashboardSearchTeacherItems = (teachers || [])
+                .map((teacher) => {
+                    const name = String(teacher.full_name || teacher.name || '').trim();
+                    if (!name) return null;
+                    return {
+                        type: 'teacher',
+                        icon: 'fa-chalkboard-teacher',
+                        label: name,
+                        meta: teacher.subject || teacher.subject_label || 'أستاذ',
+                        haystack: normalizeDashboardSearchText(name),
+                        href: `teachers-list.html?search=${encodeURIComponent(name)}`
+                    };
+                })
+                .filter(Boolean);
+        } catch (_err) {
+            dashboardSearchTeacherItems = [];
+        }
+        return dashboardSearchTeacherItems;
+    })();
+    return dashboardSearchTeachersLoading;
+}
+
+function dashboardSearchMatches(query) {
+    const tokens = normalizeDashboardSearchText(query).split(' ').filter(Boolean);
+    if (tokens.length === 0) return [];
+    const index = ensureDashboardSearchIndex();
+    const rank = { student: 0, teacher: 1, section: 2 };
+    return [...index.students, ...dashboardSearchTeacherItems, ...index.sections]
+        .filter((item) => tokens.every((token) => item.haystack.includes(token)))
+        .sort((a, b) => rank[a.type] - rank[b.type] || a.label.localeCompare(b.label))
+        .slice(0, DASHBOARD_SEARCH_LIMIT);
+}
+
+function closeDashboardSearch() {
+    const box = document.getElementById('header-search-results');
+    const input = document.getElementById('header-search');
+    if (box) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+    }
+    if (input) {
+        input.setAttribute('aria-expanded', 'false');
+        input.removeAttribute('aria-activedescendant');
+    }
+    dashboardSearchResults = [];
+    dashboardSearchActiveIndex = -1;
+}
+
+function setDashboardSearchActive(index) {
+    const box = document.getElementById('header-search-results');
+    const input = document.getElementById('header-search');
+    if (!box || !input || dashboardSearchResults.length === 0) return;
+    const clamped = Math.max(0, Math.min(index, dashboardSearchResults.length - 1));
+    dashboardSearchActiveIndex = clamped;
+    box.querySelectorAll('.search-result').forEach((el, i) => {
+        const active = i === clamped;
+        el.classList.toggle('is-active', active);
+        el.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    input.setAttribute('aria-activedescendant', `dashboard-search-option-${clamped}`);
+    box.querySelector(`#dashboard-search-option-${clamped}`)?.scrollIntoView({ block: 'nearest' });
+}
+
+function renderDashboardSearchResults(query) {
+    const box = document.getElementById('header-search-results');
+    const input = document.getElementById('header-search');
+    if (!box || !input) return;
+    if (!query) {
+        closeDashboardSearch();
+        return;
+    }
+    dashboardSearchResults = dashboardSearchMatches(query);
+    dashboardSearchActiveIndex = -1;
+    if (dashboardSearchResults.length === 0) {
+        box.innerHTML = '<div class="search-result-empty">لا توجد نتائج مطابقة</div>';
+    } else {
+        box.innerHTML = dashboardSearchResults
+            .map(
+                (item, index) => `<button type="button" class="search-result" id="dashboard-search-option-${index}" role="option" aria-selected="false" data-index="${index}">
+                    <span class="search-result-icon"><i class="fas ${item.icon}" aria-hidden="true"></i></span>
+                    <span class="search-result-body">
+                        <span class="search-result-label">${escapeHtml(item.label)}</span>
+                        ${item.meta ? `<span class="search-result-meta">${escapeHtml(item.meta)}</span>` : ''}
+                    </span>
+                </button>`
+            )
+            .join('');
+    }
+    box.classList.remove('hidden');
+    input.setAttribute('aria-expanded', 'true');
+}
+
+function openDashboardSearchResult(item) {
+    if (!item) return;
+    window.location.href = item.href;
+}
+
+function initDashboardSearch() {
+    const input = document.getElementById('header-search');
+    const box = document.getElementById('header-search-results');
+    if (!input || !box) return;
+
+    input.addEventListener('input', () => {
+        const query = input.value.trim();
+        if (dashboardSearchTimer) clearTimeout(dashboardSearchTimer);
+        dashboardSearchTimer = setTimeout(() => {
+            if (query.length >= 2) void ensureDashboardSearchTeachers();
+            renderDashboardSearchResults(query);
+        }, 120);
+    });
+
+    input.addEventListener('focus', () => {
+        void ensureDashboardSearchTeachers();
+        if (input.value.trim().length >= 2) renderDashboardSearchResults(input.value.trim());
+    });
+
+    input.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') {
+            closeDashboardSearch();
+            input.blur();
+            return;
+        }
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            if (dashboardSearchResults.length === 0) return;
+            event.preventDefault();
+            const delta = event.key === 'ArrowDown' ? 1 : -1;
+            setDashboardSearchActive(dashboardSearchActiveIndex + delta);
+            return;
+        }
+        if (event.key === 'Enter') {
+            if (dashboardSearchResults.length === 0) return;
+            event.preventDefault();
+            const item =
+                dashboardSearchResults[dashboardSearchActiveIndex] || dashboardSearchResults[0];
+            openDashboardSearchResult(item);
+        }
+    });
+
+    box.addEventListener('click', (event) => {
+        const option = event.target.closest('.search-result');
+        if (!option) return;
+        openDashboardSearchResult(dashboardSearchResults[Number(option.dataset.index)]);
+    });
+
+    document.addEventListener('click', (event) => {
+        if (event.target.closest('.search-box')) return;
+        closeDashboardSearch();
+    });
 }
 
 // ===== وظائف الأزرار =====

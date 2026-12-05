@@ -65,6 +65,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     activeCycleCode = await getActiveCycleCode();
     await loadClassesAndLevels();
     restoreFilters();
+    applyUrlFilters();
     await searchStudents();
 
     // Form submit
@@ -171,6 +172,29 @@ function restoreFilters() {
     }
     if (filters.class) document.getElementById('search-class').value = filters.class;
     if (filters.gender) document.getElementById('search-gender').value = filters.gender;
+}
+
+// ─── Deep links (dashboard quick search / risk cards) ───
+// `students-list.html?section=1BACSE-1` preselects the section filter; `?query=...`
+// fills the search box. Applied after restoreFilters() and before the first search.
+function applyUrlFilters() {
+    let params;
+    try {
+        params = new URLSearchParams(window.location.search);
+    } catch (_err) {
+        return;
+    }
+    const query = String(params.get('query') || '').trim();
+    const section = String(params.get('section') || '').trim();
+    if (query) {
+        const queryInput = document.getElementById('search-query');
+        if (queryInput) queryInput.value = query;
+    }
+    if (section) {
+        const classSelect = document.getElementById('search-class');
+        const hasOption = classSelect && [...classSelect.options].some((option) => option.value === section);
+        if (hasOption) classSelect.value = section;
+    }
 }
 
 // ─── Search ───

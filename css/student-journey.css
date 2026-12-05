@@ -35,15 +35,6 @@
     margin: 0;
 }
 
-.sj-loading-note {
-    padding: 24px;
-    text-align: center;
-    color: var(--color-text-muted);
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: 12px;
-}
-
 /* === Bento grid === */
 .sj-bento {
     display: grid;
@@ -601,4 +592,576 @@
     text-align: center;
     color: var(--color-text-muted);
     font-size: 14px;
+}
+
+/* =========================================================================
+   P1 additions — header actions, search results, backup strip, skeleton,
+   error state, season deltas, actionable risk cards, over-age card.
+   ========================================================================= */
+
+/* === Journey header actions === */
+.sj-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+.sj-header-main {
+    min-width: 240px;
+}
+
+.sj-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.sj-updated {
+    font-family: 'Geist', 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: var(--color-text-muted);
+    white-space: nowrap;
+}
+
+.sj-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--color-border);
+    background: var(--color-surface);
+    color: var(--color-text-main);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.sj-icon-btn:hover {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+}
+
+.sj-icon-btn:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+.sj-icon-btn[disabled] {
+    opacity: 0.6;
+    cursor: progress;
+}
+
+/* === Quick search results (header) === */
+.dashboard-page .search-box {
+    position: relative;
+}
+
+.search-results {
+    position: absolute;
+    top: calc(100% + 8px);
+    inset-inline-start: 0;
+    width: min(460px, 86vw);
+    max-height: 60vh;
+    overflow-y: auto;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+    padding: 6px;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.search-results.hidden {
+    display: none;
+}
+
+.search-result {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--color-text-main);
+    text-align: start;
+    cursor: pointer;
+}
+
+.search-result:hover,
+.search-result.is-active {
+    background: var(--color-surface-alt);
+}
+
+.search-result:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: -2px;
+}
+
+.search-result-icon {
+    width: 26px;
+    height: 26px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface));
+    color: var(--color-primary);
+    font-size: 12px;
+    flex-shrink: 0;
+}
+
+.search-result-body {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.search-result-label {
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.search-result-meta {
+    font-size: 11px;
+    color: var(--color-text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.search-result-empty {
+    padding: 12px;
+    font-size: 12px;
+    color: var(--color-text-muted);
+    text-align: center;
+}
+
+/* === Backup status strip === */
+.dashboard-backup-strip {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin: 16px 32px 0;
+    padding: 12px 16px;
+    border-radius: 12px;
+    border: 1px solid var(--color-border);
+    background: var(--color-surface);
+}
+
+.dashboard-backup-strip.hidden {
+    display: none;
+}
+
+.dashboard-backup-strip--stale {
+    border-color: color-mix(in srgb, var(--color-warning-solid) 55%, transparent);
+    background: color-mix(in srgb, var(--color-warning-solid) 8%, var(--color-surface));
+}
+
+.dashboard-backup-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface));
+    color: var(--color-primary);
+    flex-shrink: 0;
+}
+
+.dashboard-backup-strip--stale .dashboard-backup-icon {
+    background: color-mix(in srgb, var(--color-warning-solid) 16%, var(--color-surface));
+    color: var(--color-warning-text);
+}
+
+.dashboard-backup-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1 1 220px;
+    min-width: 0;
+}
+
+.dashboard-backup-copy strong {
+    font-size: 13px;
+    color: var(--color-text-main);
+}
+
+.dashboard-backup-copy span {
+    font-size: 12px;
+    color: var(--color-text-muted);
+}
+
+.dashboard-backup-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.dashboard-backup-open {
+    border: 0;
+    background: transparent;
+    color: var(--color-primary);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 6px 8px;
+    border-radius: 8px;
+}
+
+.dashboard-backup-open:hover {
+    background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+}
+
+.dashboard-backup-open:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+    .dashboard-backup-strip {
+        margin: 12px 16px 0;
+    }
+}
+
+/* === Loading skeleton === */
+.sj-skeleton {
+    display: block;
+}
+
+.sj-skeleton.hidden {
+    display: none;
+}
+
+.sj-skel-grid {
+    display: grid;
+    grid-template-columns: repeat(12, 1fr);
+    gap: 24px;
+}
+
+.sj-skel {
+    border-radius: 12px;
+    border: 1px solid var(--color-border);
+    background: linear-gradient(
+        100deg,
+        var(--color-surface-alt) 30%,
+        color-mix(in srgb, var(--color-border) 55%, var(--color-surface-alt)) 50%,
+        var(--color-surface-alt) 70%
+    );
+    background-size: 220% 100%;
+    animation: sj-skel-shimmer 1.4s ease-in-out infinite;
+}
+
+.sj-skel--wide {
+    grid-column: span 12;
+    height: 260px;
+}
+
+.sj-skel--block {
+    grid-column: span 12;
+    height: 220px;
+}
+
+.sj-skel--tall {
+    grid-column: span 12;
+    height: 240px;
+}
+
+.sj-skel--stack {
+    grid-column: span 12;
+    height: 360px;
+}
+
+@media (min-width: 1024px) {
+    .sj-skel--wide {
+        grid-column: span 6;
+        height: 300px;
+    }
+    .sj-skel--block {
+        height: 260px;
+    }
+    .sj-skel--tall {
+        grid-column: span 8;
+        height: 320px;
+    }
+    .sj-skel--stack {
+        grid-column: span 4;
+    }
+}
+
+@keyframes sj-skel-shimmer {
+    0% {
+        background-position: 130% 0;
+    }
+    100% {
+        background-position: -30% 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sj-skel {
+        animation: none;
+    }
+}
+
+/* === Journey error state === */
+.sj-error {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 32px;
+    text-align: center;
+    border-radius: 12px;
+    border: 1px solid color-mix(in srgb, var(--color-danger-solid) 40%, transparent);
+    background: color-mix(in srgb, var(--color-danger-solid) 6%, var(--color-surface));
+}
+
+.sj-error.hidden {
+    display: none;
+}
+
+.sj-error i {
+    font-size: 26px;
+    color: var(--color-danger-text);
+}
+
+.sj-error p {
+    margin: 0;
+    font-size: 14px;
+    color: var(--color-text-main);
+}
+
+/* === Season deltas === */
+.sj-delta {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 9999px;
+    margin-bottom: 8px;
+    width: fit-content;
+}
+
+.sj-delta[hidden] {
+    display: none;
+}
+
+.sj-delta--up {
+    color: var(--color-success-text);
+    background: color-mix(in srgb, var(--color-success-solid) 12%, transparent);
+}
+
+.sj-delta--down {
+    color: var(--color-danger-text);
+    background: color-mix(in srgb, var(--color-danger-solid) 12%, transparent);
+}
+
+.sj-delta--flat {
+    color: var(--color-text-muted);
+    background: var(--color-surface-alt);
+}
+
+.sj-delta--new {
+    color: var(--color-warning-text);
+    background: color-mix(in srgb, var(--color-warning-solid) 14%, transparent);
+}
+
+/* === Actionable risk cards === */
+.sj-risk-card--link {
+    text-decoration: none;
+    color: inherit;
+    transition: transform 0.15s ease, border-color 0.2s ease;
+}
+
+.sj-risk-card--link:hover {
+    transform: translateY(-2px);
+    border-color: var(--color-primary);
+}
+
+.sj-risk-card--link:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+.sj-risk-link {
+    margin-top: auto;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--color-primary);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.sj-risk-card--neutral {
+    background: color-mix(in srgb, var(--color-success-solid) 7%, var(--color-surface));
+    border: 1px solid color-mix(in srgb, var(--color-success-solid) 26%, transparent);
+}
+
+.sj-risk-pill--neutral {
+    background: color-mix(in srgb, var(--color-success-solid) 18%, var(--color-surface));
+    color: var(--color-success-text);
+}
+
+.sj-risk-value--neutral {
+    color: var(--color-success-text);
+}
+
+.sj-risk-alert {
+    grid-column: 1 / -1;
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    color: var(--color-warning-text);
+    background: color-mix(in srgb, var(--color-warning-solid) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--color-warning-solid) 30%, transparent);
+}
+
+/* === Over-age summary card === */
+.sj-summary-card--warning {
+    border-color: color-mix(in srgb, var(--color-warning-solid) 40%, transparent);
+    background: color-mix(in srgb, var(--color-warning-solid) 5%, var(--color-surface));
+}
+
+/* === Print / PDF ===
+   PrintSystem.preview() clones #student-journey-section into `.ux-pp-sheet`, and the
+   real print sheet lives under #ux-print-root — cover both scopes (see the global
+   print overrides in css/tailwind-output.css).
+   The clone is made while the app theme is user-selected, so re-declare the light
+   palette on the sheet: paper must never inherit dark surfaces. */
+.ux-pp-sheet #student-journey-section,
+body.ux-printing-active #ux-print-root #student-journey-section {
+    --color-surface: #fffefb;
+    --color-surface-alt: #f3f1ec;
+    --color-text-main: #30323a;
+    --color-text-muted: #656872;
+    --color-text-light: #858892;
+    --color-border: #dedbd3;
+    --color-primary: #42516a;
+    --color-primary-light: #70819d;
+    --color-success-solid: #3f936c;
+    --color-success-text: #004d1a;
+    --color-warning-solid: #c18a33;
+    --color-warning-text: #804200;
+    --color-danger-solid: #c45c53;
+    --color-danger-text: #8c1c00;
+    --shadow-card: none;
+}
+
+.ux-pp-sheet .sj-header-actions,
+body.ux-printing-active #ux-print-root .sj-header-actions,
+.ux-pp-sheet .sj-skeleton,
+body.ux-printing-active #ux-print-root .sj-skeleton,
+.ux-pp-sheet .sj-error,
+body.ux-printing-active #ux-print-root .sj-error {
+    display: none !important;
+}
+
+.ux-pp-sheet .sj-card,
+.ux-pp-sheet .sj-summary-card,
+body.ux-printing-active #ux-print-root .sj-card,
+body.ux-printing-active #ux-print-root .sj-summary-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+}
+
+.ux-pp-sheet .sj-summary-col,
+body.ux-printing-active #ux-print-root .sj-summary-col {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 12px !important;
+}
+
+/* Media queries evaluate against the window, not the 210mm sheet, so the desktop
+   4-column bento would survive into A4 and crush the charts. Stack it on paper. */
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) .sj-bento {
+    display: block !important;
+}
+
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) .sj-bento > * {
+    width: 100% !important;
+    margin-bottom: 12px !important;
+}
+
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) .sj-risk-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 12px !important;
+}
+
+/* Dark-mode printing flattens every `div` in the sheet to white
+   (`[data-theme="dark"] .ux-pp-sheet div { background:#fff !important }` in
+   css/tailwind-output.css), which erases the dashboard's colour coding. Re-assert
+   the series colours; the section id outranks that rule. */
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-bar--male,
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-bar--primary,
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-legend-dot--male,
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-legend-dot--primary,
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-risk-bar-fill--primary,
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-tl-dot--primary {
+    background-color: #42516a !important;
+}
+
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-bar--female,
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-bar--tertiary,
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-legend-dot--female,
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-legend-dot--tertiary,
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-risk-pill--warning,
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-risk-bar-fill--warning {
+    background-color: #c18a33 !important;
+}
+
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-bar--success,
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-legend-dot--success,
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-risk-bar-fill--success,
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-tl-dot--success {
+    background-color: #3f936c !important;
+}
+
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-risk-pill--critical,
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-risk-bar-fill--critical,
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-tl-dot--danger {
+    background-color: #c45c53 !important;
+}
+
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-risk-card--critical {
+    background-color: #fbeeed !important;
+}
+
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-risk-card--warning {
+    background-color: #faf3e7 !important;
+}
+
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-risk-card--neutral {
+    background-color: #eef5f1 !important;
+}
+
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-risk-card--monitor {
+    background-color: #f3f1ec !important;
+}
+
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-risk-bar-track {
+    background-color: #f3f1ec !important;
+}
+
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-summary-card--warning,
+:is(.ux-pp-sheet, body.ux-printing-active #ux-print-root) #student-journey-section .sj-risk-alert {
+    background-color: #faf5ec !important;
 }

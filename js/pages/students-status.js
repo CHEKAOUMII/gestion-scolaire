@@ -74,7 +74,27 @@
         await loadData();
         bindEvents();
         updatePrintHeader();
+        applyStatusFromUrl();
     });
+
+    // Deep-link support: `students-status.html?status=dropout` preselects the matching
+    // tab so the dashboard risk cards land directly on their cohort.
+    function applyStatusFromUrl() {
+        const allowed = ['all', 'dropout', 'expelled', 'not_enrolled', 'transferred_in'];
+        let requested = null;
+        try {
+            requested = new URLSearchParams(window.location.search).get('status');
+        } catch (_err) {
+            requested = null;
+        }
+        if (!requested || !allowed.includes(requested)) return;
+        const tab = document.querySelector(`.status-tab[data-status="${requested}"]`);
+        if (!tab) return;
+        document.querySelectorAll('.status-tab').forEach((t) => t.classList.remove('active'));
+        tab.classList.add('active');
+        currentTab = requested;
+        applyFilters();
+    }
 
     function bindEvents() {
         document.getElementById('search-btn').addEventListener('click', loadData);
